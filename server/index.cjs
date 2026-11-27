@@ -356,8 +356,8 @@ app.get('/api/fiados', async (req, res) => {
     });
 
     const fiadosComSaldo = fiados.map(f => {
-      const somaPagamentos = f.pagamentos.reduce((acc, p) => acc + p.valor, 0);
-      const saldoDevedor = f.total - somaPagamentos;
+      const somaPagamentos = f.pagamentos.reduce((acc, p) => acc + parseFloat(p.valor.toString()), 0);
+      const saldoDevedor = parseFloat(f.total.toString()) - somaPagamentos;
       
       return {
         ...f,
@@ -386,9 +386,9 @@ app.put('/api/vendas/:id/pagar', async (req, res) => {
         throw new Error('Venda não encontrada');
       }
 
-      const totalPagoAteAgora = venda.pagamentos.reduce((acc, p) => acc + p.valor, 0);
-      const novoTotalPago = totalPagoAteAgora + parseFloat(valor);
-      const valorTotalVenda = venda.total;
+      const totalPagoAteAgora = venda.pagamentos.reduce((acc, p) => acc + parseFloat(p.valor.toString()), 0);
+      const novoTotalPago = totalPagoAteAgora + parseFloat(valor.toString());
+      const valorTotalVenda = parseFloat(venda.total.toString());
 
       await tx.pagamento.create({
         data: { venda_id: id, metodo: metodo_pagamento, valor: parseFloat(valor) }
@@ -471,29 +471,59 @@ app.delete('/api/vendas/:id', async (req, res) => {
 
 app.get('/api/fechamentos/automatico', async (req, res) => {
   try {
-    const pagamentos = await prisma.pagamento.findMany({
-      orderBy: { data_hora: 'desc' }
+    const vendas = await prisma.venda.findMany({
+      include: { pagamentos: true }
     });
 
     const balancosPorDia = {};
 
-    pagamentos.forEach(pag => {
-      const dia = pag.data_hora.toISOString().split('T')[0];
-      if (!balancosPorDia[dia]) {
-        balancosPorDia[dia] = { data: dia, vendas: 0, despesas: 0, saldo: 0 };
+    vendas.forEach(venda => {
+      let totalCobrado = Number(venda.total);
+      
+      const pagamentosFormatados = venda.pagamentos.map(p => ({
+        ...p,
+        valor: Number(p.valor)
+      }));
+
+      if (venda.status_pagamento !== 'DESPESA') {
+        const pagamentosReais = pagamentosFormatados.filter(p => p.metodo !== 'FIADO');
+        const somaPagamentosReais = pagamentosReais.reduce((sum, p) => sum + p.valor, 0);
+        let troco = Math.max(0, somaPagamentosReais - totalCobrado);
+
+        if (troco > 0) {
+          const dinIdx = pagamentosFormatados.findIndex(p => p.metodo === 'DINHEIRO');
+          if (dinIdx >= 0 && pagamentosFormatados[dinIdx].valor >= troco) {
+            pagamentosFormatados[dinIdx].valor -= troco;
+            troco = 0;
+          } else {
+            for (let i = 0; i < pagamentosFormatados.length; i++) {
+              if (pagamentosFormatados[i].metodo === 'FIADO' || pagamentosFormatados[i].metodo === 'DESPESA') continue;
+              if (troco <= 0) break;
+              const abatimento = Math.min(pagamentosFormatados[i].valor, troco);
+              pagamentosFormatados[i].valor -= abatimento;
+              troco -= abatimento;
+            }
+          }
+        }
       }
 
-      const valor = Number(pag.valor);
+      pagamentosFormatados.forEach(pag => {
+        const dia = pag.data_hora.toISOString().split('T')[0];
+        if (!balancosPorDia[dia]) {
+          balancosPorDia[dia] = { data: dia, vendas: 0, despesas: 0, saldo: 0 };
+        }
 
-      if (pag.metodo === 'DESPESA') {
-        const valorPositivo = Math.abs(valor);
-        balancosPorDia[dia].despesas += valorPositivo;
-        balancosPorDia[dia].saldo -= valorPositivo;
-      } else if (pag.metodo !== 'FIADO') {
-        balancosPorDia[dia].vendas += valor;
-        balancosPorDia[dia].saldo += valor;
-      }
+        const valor = pag.valor;
 
+        if (pag.metodo === 'DESPESA') {
+          const valorPositivo = Math.abs(valor);
+          balancosPorDia[dia].despesas += valorPositivo;
+          balancosPorDia[dia].saldo -= valorPositivo;
+        } else if (pag.metodo !== 'FIADO') {
+          balancosPorDia[dia].vendas += valor;
+          balancosPorDia[dia].saldo += valor;
+        }
+      });
     });
 
     const resultado = Object.values(balancosPorDia).sort((a, b) => b.data.localeCompare(a.data));

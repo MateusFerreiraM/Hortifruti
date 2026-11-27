@@ -85,4 +85,63 @@ describe('Caixa Page', () => {
       expect(screen.getByText(/VENDA FINALIZADA!/i)).toBeInTheDocument();
     });
   });
+
+  it('deve aplicar desconto (tecla D) e concluir como FIADO', async () => {
+    const user = userEvent.setup();
+    const mockProd = [{ id: '2', nome: 'BANANA', preco_venda: 5, tipo_venda: 'PESO', codigo: '456' }];
+    mockedAxios.get.mockResolvedValue({ data: mockProd });
+    mockedAxios.post.mockResolvedValue({ data: { success: true, venda: { id: 'v2', total: 10, pagamentos: [], itens: [] } } });
+
+    render(<Caixa />);
+    
+    // Adiciona produto pesável (banana)
+    const input = screen.getByPlaceholderText(/Digite o código/i);
+    await user.type(input, '456{Enter}');
+    // Pede quantidade/peso para produto tipo PESO
+    const inputQtd = await screen.findByPlaceholderText('0.000');
+    await user.clear(inputQtd);
+    await user.type(inputQtd, '2{Enter}'); // 2kg
+
+    // Abre desconto com o botão
+    const btnDesconto = screen.getByRole('button', { name: /\(D\) DESCONTO/i });
+    await user.click(btnDesconto);
+    expect(await screen.findByText(/Aplicar Desconto/i)).toBeInTheDocument();
+    
+    // Digita desconto
+    const inputDesconto = screen.getByPlaceholderText('0,00');
+    await user.clear(inputDesconto);
+    await user.type(inputDesconto, '2');
+    
+    const btnAplicarDesconto = screen.getByRole('button', { name: /Aplicar \(Enter\)/i });
+    await user.click(btnAplicarDesconto);
+    
+    // Verifica se subtotal/total foram atualizados
+    // 2kg * 5 = 10. Desconto 2 = 8.
+    const subtotais = await screen.findAllByText(/10\.00/i);
+    expect(subtotais.length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText(/8\.00/i)).toBeInTheDocument();
+
+    // Pagar
+    const btnPagar = screen.getByRole('button', { name: /PAGAR/i });
+    await user.click(btnPagar);
+
+    // Seleciona FIADO (5)
+    await user.keyboard('5');
+    
+    // Modal pede nome do cliente
+    expect(await screen.findByText(/Nome Cliente/i)).toBeInTheDocument();
+    const inputNome = screen.getByPlaceholderText(/Nome\.\.\./i);
+    await user.type(inputNome, 'JOAO DE BARRO{Enter}');
+
+    // Finaliza
+    const btnConcluir = screen.getByText(/CONCLUIR VENDA/i);
+    await user.click(btnConcluir);
+
+    await waitFor(() => {
+      expect(mockedAxios.post).toHaveBeenCalled();
+      const callArgs = mockedAxios.post.mock.calls[0][1] as any;
+      expect(callArgs.desconto).toBe(2);
+      expect(callArgs.status_pagamento).toBe('FIADO');
+    });
+  });
 });

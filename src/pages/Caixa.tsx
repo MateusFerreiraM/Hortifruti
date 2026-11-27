@@ -41,6 +41,7 @@ export default function Caixa() {
   
   const [modalSucessoOpen, setModalSucessoOpen] = useState(false);
   const [vendaImpressao, setVendaImpressao] = useState<Venda | null>(null);
+  const vendaImpressaoRef = useRef<Venda | null>(null);
   const [trocoFinal, setTrocoFinal] = useState(0);
 
   const [modalCancelarOpen, setModalCancelarOpen] = useState(false);
@@ -113,7 +114,9 @@ export default function Caixa() {
 
   const handleAdicionarQtd = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && qtdInput && produtoContexto) {
-      adicionarItem(produtoContexto, parseFloat(qtdInput.replace(',', '.')));
+      const parsedQtd = parseFloat(qtdInput.replace(',', '.'));
+      if (isNaN(parsedQtd) || parsedQtd <= 0) return;
+      adicionarItem(produtoContexto, parsedQtd);
       setModalQtdOpen(false); setQtdInput(''); setBusca('');
     } else if (e.key === 'Escape') {
       setModalQtdOpen(false); setQtdInput(''); setBusca('');
@@ -231,7 +234,8 @@ export default function Caixa() {
       const data = response.data;
       if (data.success) {
         setModalPagamentoOpen(false);
-        setVendaImpressao(data.venda); 
+        setVendaImpressao(data.venda);
+        vendaImpressaoRef.current = data.venda;
         setTrocoFinal(troco);
         setModalSucessoOpen(true);
         setValorDesconto(0);
@@ -246,15 +250,17 @@ export default function Caixa() {
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
-          if (vendaImpressao) {
-            const { ipcRenderer } = ((window as any)).require('electron'); 
-            ipcRenderer.send('print-receipt', vendaImpressao);
+          if (vendaImpressaoRef.current) {
+            try {
+              const { ipcRenderer } = ((window as any)).require('electron'); 
+              ipcRenderer.send('print-receipt', vendaImpressaoRef.current);
+            } catch (err) {}
           }
-          setModalSucessoOpen(false); setVendaImpressao(null); limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100);
+          fecharModalSucesso();
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          setModalSucessoOpen(false); setVendaImpressao(null); limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100);
+          fecharModalSucesso();
         }
         return;
       }
@@ -323,6 +329,15 @@ export default function Caixa() {
         }
       }
     };
+    
+    const fecharModalSucesso = () => {
+      setModalSucessoOpen(false);
+      setVendaImpressao(null);
+      vendaImpressaoRef.current = null;
+      limparCarrinho();
+      setTimeout(() => inputBuscaRef.current?.focus(), 100);
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
       
@@ -568,8 +583,8 @@ export default function Caixa() {
               </div>
             )}
             <div className="mt-8 flex gap-4 justify-center">
-                <button onClick={(e) => { e.stopPropagation(); e.preventDefault(); if (vendaImpressao) { const { ipcRenderer } = ((window as any)).require('electron'); ipcRenderer.send('print-receipt', vendaImpressao); } setModalSucessoOpen(false); setVendaImpressao(null); limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100); }} className="bg-emerald-500 text-white font-bold py-4 px-8 rounded-2xl shadow-lg">Imprimir (Enter)</button>
-                <button onClick={(e) => { e.stopPropagation(); e.preventDefault(); setModalSucessoOpen(false); setVendaImpressao(null); limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100); }} className="bg-slate-200 text-slate-700 font-bold py-4 px-8 rounded-2xl">Fechar (Esc)</button>
+                <button onClick={(e) => { e.stopPropagation(); e.preventDefault(); if (vendaImpressaoRef.current) { try { const { ipcRenderer } = ((window as any)).require('electron'); ipcRenderer.send('print-receipt', vendaImpressaoRef.current); } catch(err) {} } setModalSucessoOpen(false); setVendaImpressao(null); vendaImpressaoRef.current = null; limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100); }} className="bg-emerald-500 text-white font-bold py-4 px-8 rounded-2xl shadow-lg">Imprimir (Enter)</button>
+                <button onClick={(e) => { e.stopPropagation(); e.preventDefault(); setModalSucessoOpen(false); setVendaImpressao(null); vendaImpressaoRef.current = null; limparCarrinho(); setTimeout(() => inputBuscaRef.current?.focus(), 100); }} className="bg-slate-200 text-slate-700 font-bold py-4 px-8 rounded-2xl">Fechar (Esc)</button>
             </div>
           </div>
         </div>

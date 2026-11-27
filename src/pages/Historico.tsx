@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Trash2, Printer, CircleDollarSign } from 'lucide-react';
 import axios from 'axios';
 import { calcularFaturamentoReal } from '../utils/finance';
@@ -100,10 +100,18 @@ export default function Historico() {
     carregarVendas();
   }, [periodo, dataInicio, dataFim]);
 
+  const [isProcessing, setIsProcessing] = useState(false);
+  const isProcessingRef = useRef(false);
+
   const handleAdicionarDespesa = async () => {
+    if (isProcessingRef.current) return;
+    setIsProcessing(true);
+    isProcessingRef.current = true;
     const valor = parseFloat(despesaValor.replace(',', '.'));
     if (isNaN(valor) || valor <= 0) {
       setMsgAlerta("Por favor, informe um valor válido para a despesa.");
+      setIsProcessing(false);
+      isProcessingRef.current = false;
       return;
     }
     try {
@@ -123,6 +131,9 @@ export default function Historico() {
     } catch (e) { 
       console.error(e);
       setMsgAlerta('Erro ao registrar despesa.');
+    } finally {
+      setIsProcessing(false);
+      isProcessingRef.current = false;
     }
   };
 
@@ -519,7 +530,7 @@ export default function Historico() {
             </div>
             <div className="p-6 bg-slate-50 border-t flex gap-4">
               <button onClick={() => setModalDespesaOpen(false)} className="flex-1 py-3 font-bold text-slate-600">CANCELAR (ESC)</button>
-              <button onClick={handleAdicionarDespesa} disabled={!despesaValor || !despesaDescricao} className="flex-[2] py-3 font-bold text-white bg-emerald-500 rounded-xl disabled:opacity-50">SALVAR (ENTER)</button>
+              <button onClick={handleAdicionarDespesa} disabled={!despesaValor || !despesaDescricao || isProcessing} className="flex-[2] py-3 font-bold text-white bg-emerald-500 rounded-xl disabled:opacity-50">SALVAR (ENTER)</button>
             </div>
           </div>
         </div>

@@ -166,28 +166,31 @@ export default function GerenciadorFiados() {
   };
 
   const confirmarPagamento = async () => {
-    if (!vendaSelecionada) return;
+    if (!vendaSelecionada || !clienteSelecionado || isProcessingRef.current) return;
+    setIsProcessing(true);
+    isProcessingRef.current = true;
     try {
       await axios.put(`http://localhost:3001/api/vendas/${vendaSelecionada.id}/pagar`, {
         metodo_pagamento: metodoPagamento,
-        valor: vendaSelecionada.divida_restante 
+        valor: vendaSelecionada.divida_restante || 0
       });
-      setFiados(prev => prev.filter(f => f.id !== vendaSelecionada.id));
-      if (clienteSelecionado) {
-        const remainingSales = clienteSelecionado.vendas.filter(v => v.id !== vendaSelecionada.id);
-        if (remainingSales.length === 0) {
-          setClienteSelecionado(null);
-        } else {
-          setClienteSelecionado({ 
-            ...clienteSelecionado, 
-            total_devido: clienteSelecionado.total_devido - (vendaSelecionada.divida_restante || 0), 
-            vendas: remainingSales 
-          });
-        }
+      const remainingSales = clienteSelecionado.vendas.filter(v => v.id !== vendaSelecionada.id);
+      if (remainingSales.length === 0) {
+        setClienteSelecionado(null);
+      } else {
+        setClienteSelecionado({ 
+          ...clienteSelecionado, 
+          total_devido: clienteSelecionado.total_devido - (vendaSelecionada.divida_restante || 0), 
+          vendas: remainingSales 
+        });
       }
       setModalPagarOpen(false); setVendaSelecionada(null); setMsgAlerta('Pagamento registrado!');
       carregarFiados();
     } catch (error) { setMsgAlerta('Erro ao registrar pagamento.'); }
+    finally { 
+      setIsProcessing(false); 
+      isProcessingRef.current = false;
+    }
   };
 
   const handlePagarClienteTotal = () => {
@@ -197,10 +200,20 @@ export default function GerenciadorFiados() {
     setModalPagarClienteOpen(true);
   };
 
+  const [isProcessing, setIsProcessing] = useState(false);
+  const isProcessingRef = useRef(false);
+
   const confirmarPagamentoCliente = async () => {
-    if (!clienteSelecionado) return;
+    if (!clienteSelecionado || isProcessingRef.current) return;
+    setIsProcessing(true);
+    isProcessingRef.current = true;
     const valorDigitado = parseFloat(valorPagoInput.replace(',', '.'));
-    if (isNaN(valorDigitado) || valorDigitado <= 0) { setMsgAlerta('Digite um valor válido.'); return; }
+    if (isNaN(valorDigitado) || valorDigitado <= 0) { 
+      setMsgAlerta('Digite um valor válido.'); 
+      setIsProcessing(false);
+      isProcessingRef.current = false;
+      return; 
+    }
     
     const totalDívida = clienteSelecionado.total_devido;
     let saldoParaAbater = Math.min(valorDigitado, totalDívida);
@@ -223,6 +236,10 @@ export default function GerenciadorFiados() {
       if (troco > 0) setMsgAlerta(`Conta abatida! DEVOLVER TROCO: R$ ${troco.toFixed(2)}`);
       else setMsgAlerta('Pagamento registrado com sucesso!');
     } catch (error) { setMsgAlerta('Erro ao registrar pagamentos.'); }
+    finally {
+      setIsProcessing(false);
+      isProcessingRef.current = false;
+    }
   };
 
   const handleSalvarNome = async () => {
@@ -397,14 +414,14 @@ export default function GerenciadorFiados() {
             </div>
             <div className="mb-6 text-left">
               <label className="block text-xs font-bold text-slate-400 uppercase mb-2">Valor Pago</label>
-              <input type="text" autoFocus className="w-full text-center text-4xl font-black p-4 border-2 border-emerald-500 rounded-xl" value={valorPagoInput} onChange={e => setValorPagoInput(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={e => e.key === 'Enter' && confirmarPagamentoCliente()} />
+              <input type="text" autoFocus className="w-full text-center text-4xl font-black p-4 border-2 border-emerald-500 rounded-xl" value={valorPagoInput} onChange={e => setValorPagoInput(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmarPagamentoCliente(); } }} />
             </div>
             <div className="mb-8 text-left">
               <select className="w-full p-4 font-bold border-2 rounded-xl" value={metodoPagamento} onChange={e => setMetodoPagamento(e.target.value)}>
                   <option value="DINHEIRO">💵 Dinheiro</option><option value="PIX">📱 PIX</option><option value="CARTAO_DEBITO">💳 Débito</option><option value="CARTAO_CREDITO">💳 Crédito</option>
               </select>
             </div>
-            <button onClick={confirmarPagamentoCliente} className="w-full bg-emerald-500 text-white font-black py-4 rounded-xl text-xl">CONFIRMAR (ENTER)</button>
+            <button onClick={confirmarPagamentoCliente} disabled={isProcessing} className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 text-white font-black py-4 rounded-xl text-xl">CONFIRMAR (ENTER)</button>
           </div>
         </div>
       )}
@@ -421,7 +438,7 @@ export default function GerenciadorFiados() {
                   <option value="DINHEIRO">💵 Dinheiro</option><option value="PIX">📱 PIX</option><option value="CARTAO_DEBITO">💳 Débito</option><option value="CARTAO_CREDITO">💳 Crédito</option>
               </select>
             </div>
-            <button onClick={confirmarPagamento} className="w-full bg-emerald-500 text-white font-black text-xl py-4 rounded-xl shadow-lg">CONFIRMAR (ENTER)</button>
+            <button onClick={confirmarPagamento} disabled={isProcessing} className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 text-white font-black text-xl py-4 rounded-xl shadow-lg">CONFIRMAR (ENTER)</button>
             <button onClick={() => setModalPagarOpen(false)} className="mt-4 text-slate-400 font-bold">CANCELAR (ESC)</button>
           </div>
         </div>

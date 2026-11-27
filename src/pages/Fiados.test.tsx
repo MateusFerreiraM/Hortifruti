@@ -113,4 +113,57 @@ describe('Fiados Page', () => {
       );
     });
   });
+
+  it('deve permitir Receber/Abater Valor de um cliente com múltiplas notas', async () => {
+    const user = userEvent.setup();
+    const mockVendas = [
+      { 
+        id: 'v1', cliente_nome: 'MARIA', total: '20', divida_restante: 20,
+        data_hora: '2024-01-01T10:00:00.000Z', itens: [], pagamentos: []
+      },
+      { 
+        id: 'v2', cliente_nome: 'MARIA', total: '30', divida_restante: 30,
+        data_hora: '2024-01-02T10:00:00.000Z', itens: [], pagamentos: []
+      }
+    ];
+    mockedAxios.get.mockResolvedValue({ data: mockVendas });
+    mockedAxios.put.mockResolvedValue({ data: { success: true } });
+
+    render(<Fiados />);
+    
+    // Abre cliente
+    const nomeCliente = await screen.findByText('MARIA', {}, { timeout: 5000 });
+    await user.click(nomeCliente);
+    await screen.findByText(/Histórico: MARIA/i, {}, { timeout: 5000 });
+
+    // Clica em Receber/Abater Valor
+    const btnAbater = await screen.findByRole('button', { name: /Receber\/Abater Valor/i });
+    fireEvent.click(btnAbater);
+
+    // Deve abrir o modal de abater aguardando o input aparecer
+    const inputValor = await screen.findByDisplayValue('50.00');
+    expect(inputValor).toBeInTheDocument();
+
+    // Modifica para 35
+    await user.clear(inputValor);
+    await user.type(inputValor, '35');
+
+    // Confirma
+    const btnConfirmar = screen.getByRole('button', { name: /CONFIRMAR \(ENTER\)/i });
+    await user.click(btnConfirmar);
+
+    // Deve ter chamado axios.put DUAS vezes: 
+    // 1. para v1 (quitou os 20)
+    // 2. para v2 (abateu os 15)
+    await waitFor(() => {
+      expect(mockedAxios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/vendas/v1/pagar'), 
+        expect.objectContaining({ valor: 20 })
+      );
+      expect(mockedAxios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/vendas/v2/pagar'), 
+        expect.objectContaining({ valor: 15 })
+      );
+    });
+  });
 });
