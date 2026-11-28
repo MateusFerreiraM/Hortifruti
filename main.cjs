@@ -2,20 +2,6 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const url = require('url');
-const { spawn } = require('child_process');
-const escpos = require('escpos');
-
-// Polyfill para o erro "usb.on is not a function"
-try {
-  const usb = require('usb');
-  if (usb && typeof usb.on !== 'function') {
-    usb.on = function() { return usb; };
-    usb.addListener = function() { return usb; };
-    usb.removeListener = function() { return usb; };
-  }
-} catch (e) {
-  console.error("Não foi possível carregar o módulo USB para polyfill");
-}
 
 let mainWindow;
 const isDev = !app.isPackaged;
@@ -43,8 +29,18 @@ function createWindow() {
 
 const logPath = path.join(app.getPath('userData'), 'backend-error.log');
 function logError(msg) {
-  fs.appendFileSync(logPath, msg + '\n');
+  try {
+    const timestamp = new Date().toISOString();
+    fs.appendFileSync(logPath, `[${timestamp}] ${msg}\n`);
+  } catch (e) {}
 }
+
+// Erros do backend (console.error) também vão para o backend-error.log
+const originalConsoleError = console.error;
+console.error = (...args) => {
+  logError(args.map(a => (a && a.message) ? a.message : String(a)).join(' '));
+  originalConsoleError.apply(console, args);
+};
 
 if (!isDev) {
   const userDataPath = app.getPath('userData');
@@ -65,15 +61,51 @@ if (!isDev) {
         logError("Erro ao copiar arquivo: " + e.message);
       }
     }
+  } else {
+    // Backup automático diário do banco (mantém os últimos 7 dias)
+    try {
+      const backupsDir = path.join(userDataPath, 'backups');
+      if (!fs.existsSync(backupsDir)) {
+        fs.mkdirSync(backupsDir, { recursive: true });
+      }
+      const agora = new Date();
+      const dataHoje = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
+      const backupHoje = path.join(backupsDir, `dev-${dataHoje}.db`);
+      if (!fs.existsSync(backupHoje)) {
+        fs.copyFileSync(dbConfigPath, backupHoje);
+      }
+      const arquivos = fs.readdirSync(backupsDir)
+        .filter(f => f.startsWith('dev-') && f.endsWith('.db'))
+        .sort()
+        .reverse();
+      arquivos.slice(7).forEach(antigo => {
+        try { fs.unlinkSync(path.join(backupsDir, antigo)); } catch {}
+      });
+    } catch (backupErr) {
+      logError("Erro no backup automático: " + backupErr.message);
+    }
   }
   process.env.DATABASE_URL = `file:${dbConfigPath.replace(/\\/g, '/')}`;
 }
 
 try {
   const serverApp = require('./server/index.cjs');
-  serverApp.listen(3001, () => {
-    logError("Express: Servidor Backend Iniciou Corretamente!");
-  });
+  const startServer = () => {
+    const server = serverApp.listen(3001, () => {
+      logError("Express: Servidor Backend Iniciou Corretamente!");
+    });
+    server.on('error', (err) => {
+      logError("Erro ao subir Express na porta 3001: " + err.message);
+    });
+  };
+  if (typeof serverApp.inicializarBanco === 'function') {
+    serverApp.inicializarBanco().then(startServer).catch((err) => {
+      logError("Erro inicializarBanco: " + err.message);
+      startServer();
+    });
+  } else {
+    startServer();
+  }
 } catch(e) {
   logError("Express (Backend) quebrou ao iniciar: " + (e.stack || e.message));
 }
@@ -94,123 +126,192 @@ app.on('window-all-closed', () => {
   }
 });
 
-ipcMain.on('print-receipt', (event, vendaData) => {
-  let device;
-  try {
-    const escposUSB = require('escpos-usb');
-    device = new escposUSB();
-    const printer = new escpos.Printer(device);
+// ========================================================================
+// SISTEMA DE IMPRESSÃO NATIVO (via BrowserWindow oculto + Windows Printer)
+// Não depende de Zadig, WinUSB ou libusb. Usa o driver nativo do Windows.
+// ========================================================================
 
-    device.open(function(err) {
-      if (err) {
-        logError('Erro Impressora USB (Open): ' + err.message);
-        let msg = 'Impressora não encontrada ou ocupada.';
-        if (process.platform === 'win32') {
-          msg += ' Use o Zadig para WinUSB.';
-        }
-        event.reply('print-receipt-error', msg);
-        return;
-      }
+function gerarHTMLRecibo(vendaData) {
+  const dataFormatada = new Date(vendaData.data_hora).toLocaleString('pt-BR');
+  
+  let itensHTML = '';
+  if (vendaData.itens && vendaData.itens.length > 0) {
+    vendaData.itens.forEach(item => {
+      const nome = (item.produto ? item.produto.nome : (item.nome || 'PRODUTO')).toUpperCase();
+      const preco = parseFloat(item.preco_venda_unitario || item.preco_venda || 0);
+      const qtd = parseFloat(item.quantidade || 0);
+      const sub = parseFloat(item.subtotal || 0);
+      const un = (item.produto && item.produto.tipo_venda === 'PESO') || item.tipo_venda === 'PESO' ? 'kg' : 'un';
+      const qtdStr = un === 'kg' ? qtd.toFixed(3) : qtd.toFixed(0);
       
-      try {
-        printer
-          .font('a')
-          .align('ct')
-          .style('b')
-          .size(2, 2)
-          .text('HORTIFRUTI JH')
-          .size(1, 1)
-          .style('normal')
-          .text('--------------------------------')
-          .text('COMPROVANTE DE VENDA')
-          .text(new Date(vendaData.data_hora).toLocaleString('pt-BR'))
-          .text('--------------------------------')
-          .align('lt');
-
-        vendaData.itens.forEach(item => {
-          const nomeProduto = (item.produto ? item.produto.nome : (item.nome || 'PRODUTO')).toUpperCase(); 
-          const precoUni = parseFloat(item.preco_venda_unitario || item.preco_venda || 0);
-          const qtd = parseFloat(item.quantidade || 0);
-          const subItem = parseFloat(item.subtotal || 0);
-          const un = (item.produto && item.produto.tipo_venda === 'PESO') || item.tipo_venda === 'PESO' ? 'kg' : 'un';
-          
-          printer.style('b').text(nomeProduto).style('normal');
-          const qtdStr = un === 'kg' ? qtd.toFixed(3) : qtd.toFixed(0);
-          const linhaDetalhe = `${qtdStr}${un} x ${precoUni.toFixed(2)}`;
-          const totalItemStr = `R$ ${subItem.toFixed(2)}`;
-          const espacos = 32 - linhaDetalhe.length - totalItemStr.length;
-          const separator = espacos > 0 ? ' '.repeat(espacos) : '  ';
-          printer.text(linhaDetalhe + separator + totalItemStr);
-        });
-
-        printer.text('--------------------------------');
-        const descVal = parseFloat(vendaData.desconto || 0);
-        const totalVal = parseFloat(vendaData.total || 0);
-        const subTotalReal = totalVal + descVal;
-
-        printer.align('rt').text(`Subtotal: R$ ${subTotalReal.toFixed(2)}`);
-        if (descVal > 0) {
-          printer.text(`Desconto: R$ ${descVal.toFixed(2)}`);
-        }
-
-        printer.size(1, 1).style('b').text(`TOTAL: R$ ${totalVal.toFixed(2)}`).style('normal').text('--------------------------------');
-        
-        if (vendaData.pagamentos && vendaData.pagamentos.length > 0) {
-          printer.align('lt').text("FORMA DE PAGAMENTO:");
-          vendaData.pagamentos.forEach(pg => {
-             printer.text(`${pg.metodo.toUpperCase()}: R$ ${parseFloat(pg.valor).toFixed(2)}`);
-          });
-
-          const somaPag = vendaData.pagamentos.reduce((sum, p) => sum + parseFloat(p.valor), 0);
-          const troco = somaPag - totalVal;
-          if (troco > 0.05) {
-            printer.style('b').text(`TROCO: R$ ${troco.toFixed(2)}`).style('normal');
-          }
-        } else if (vendaData.status_pagamento === 'FIADO') {
-           printer.align('lt').style('b').text("PAGAMENTO: FIADO").style('normal');
-           if (vendaData.cliente_nome) printer.text("CLIENTE: " + vendaData.cliente_nome.toUpperCase());
-        }
-
-        printer.align('ct').text(' ').text('OBRIGADO PELA PREFERENCIA!').text('VOLTE SEMPRE').text(' ').cut();
-        
-        // Pequeno delay antes de fechar para garantir o buffer
-        setTimeout(() => {
-          device.close();
-          event.reply('print-receipt-success');
-        }, 100);
-
-      } catch (printErr) {
-        logError('Erro na montagem: ' + printErr.message);
-        event.reply('print-receipt-error', 'Erro ao gerar cupom.');
-        device.close();
-      }
+      itensHTML += `
+        <div style="margin-bottom:4px;">
+          <div style="font-weight:bold;">${nome}</div>
+          <div style="display:flex;justify-content:space-between;">
+            <span>${qtdStr}${un} x ${preco.toFixed(2)}</span>
+            <span style="font-weight:bold;">R$ ${sub.toFixed(2)}</span>
+          </div>
+        </div>`;
     });
-  } catch(e) {
-    logError('Erro Driver: ' + e.message);
-    event.reply('print-receipt-error', 'Erro no Driver: ' + e.message);
-    if (device) try { device.close(); } catch(err) {}
+  }
+
+  const descVal = parseFloat(vendaData.desconto || 0);
+  const totalVal = parseFloat(vendaData.total || 0);
+  const subTotalReal = totalVal + descVal;
+
+  let descontoHTML = '';
+  if (descVal > 0) {
+    descontoHTML = `<div style="display:flex;justify-content:space-between;"><span>Desconto:</span><span>R$ ${descVal.toFixed(2)}</span></div>`;
+  }
+
+  let pagamentoHTML = '';
+  if (vendaData.pagamentos && vendaData.pagamentos.length > 0) {
+    pagamentoHTML = '<div style="margin-top:8px;border-top:1px dashed #000;padding-top:6px;"><div style="font-weight:bold;margin-bottom:4px;">FORMA DE PAGAMENTO:</div>';
+    vendaData.pagamentos.forEach(pg => {
+      pagamentoHTML += `<div style="display:flex;justify-content:space-between;"><span>${pg.metodo.toUpperCase()}</span><span>R$ ${parseFloat(pg.valor).toFixed(2)}</span></div>`;
+    });
+
+    const somaPag = vendaData.pagamentos.reduce((sum, p) => sum + parseFloat(p.valor), 0);
+    const troco = somaPag - totalVal;
+    if (troco > 0.05) {
+      pagamentoHTML += `<div style="font-weight:bold;margin-top:4px;">TROCO: R$ ${troco.toFixed(2)}</div>`;
+    }
+    pagamentoHTML += '</div>';
+  } else if (vendaData.status_pagamento === 'FIADO') {
+    pagamentoHTML = '<div style="margin-top:8px;border-top:1px dashed #000;padding-top:6px;font-weight:bold;">PAGAMENTO: FIADO</div>';
+    if (vendaData.cliente_nome) {
+      pagamentoHTML += `<div>CLIENTE: ${vendaData.cliente_nome.toUpperCase()}</div>`;
+    }
+  }
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page {
+      margin: 0;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+      width: 100%;
+      max-width: 72mm;
+      padding: 3mm;
+      color: #000;
+      -webkit-print-color-adjust: exact;
+    }
+    .header { text-align: center; margin-bottom: 8px; }
+    .header h1 { font-size: 18px; font-weight: bold; margin-bottom: 2px; }
+    .sep { text-align: center; color: #999; margin: 4px 0; overflow: hidden; }
+    .total-line { display: flex; justify-content: space-between; font-weight: bold; font-size: 14px; border-top: 1px solid #000; padding-top: 4px; margin-top: 4px; }
+    .footer { text-align: center; margin-top: 12px; font-size: 10px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>HORTIFRUTI JH</h1>
+    <div class="sep">--------------------------------</div>
+    <div style="font-weight:bold;">COMPROVANTE DE VENDA</div>
+    <div>${dataFormatada}</div>
+    <div class="sep">--------------------------------</div>
+  </div>
+
+  <div>${itensHTML}</div>
+
+  <div class="sep">--------------------------------</div>
+
+  <div style="text-align:right;">
+    <div>Subtotal: R$ ${subTotalReal.toFixed(2)}</div>
+    ${descontoHTML}
+  </div>
+  
+  <div class="total-line">
+    <span>TOTAL:</span>
+    <span>R$ ${totalVal.toFixed(2)}</span>
+  </div>
+
+  ${pagamentoHTML}
+
+  <div class="footer">
+    <br>OBRIGADO PELA PREFERENCIA!<br>VOLTE SEMPRE<br><br>
+  </div>
+</body>
+</html>`;
+}
+
+function gerarHTMLTeste() {
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 0; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Courier New', monospace; font-size: 14px; width: 100%; max-width: 72mm; padding: 3mm; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1 style="font-size:18px;margin-bottom:8px;">HORTIFRUTI JH</h1>
+  <p style="font-weight:bold;font-size:16px;">TESTE DE IMPRESSAO OK</p>
+  <br><br><br>
+</body>
+</html>`;
+}
+
+function imprimirHTML(htmlContent, event, eventName) {
+  const printWindow = new BrowserWindow({
+    show: false,
+    width: 302,
+    height: 600,
+    webPreferences: { nodeIntegration: false, contextIsolation: true }
+  });
+
+  printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlContent));
+
+  printWindow.webContents.on('did-finish-load', () => {
+    // Imprime silenciosamente na impressora padrão do Windows
+    printWindow.webContents.print(
+      {
+        silent: true,
+        printBackground: true,
+        margins: { marginType: 'none' }
+      },
+      (success, failureReason) => {
+        if (success) {
+          event.reply(eventName || 'print-receipt-success');
+        } else {
+          logError('Falha na impressão: ' + failureReason);
+          event.reply('print-receipt-error', 'Falha ao imprimir: ' + (failureReason || 'Impressora não respondeu. Verifique se ela está ligada e definida como padrão no Windows.'));
+        }
+        if (!printWindow.isDestroyed()) printWindow.close();
+      }
+    );
+  });
+
+  printWindow.webContents.on('did-fail-load', () => {
+    event.reply('print-receipt-error', 'Erro interno ao preparar o cupom para impressão.');
+    if (!printWindow.isDestroyed()) printWindow.close();
+  });
+}
+
+ipcMain.on('print-receipt', (event, vendaData) => {
+  try {
+    const html = gerarHTMLRecibo(vendaData);
+    imprimirHTML(html, event, 'print-receipt-success');
+  } catch (e) {
+    logError('Erro ao gerar recibo: ' + e.message);
+    event.reply('print-receipt-error', 'Erro ao gerar cupom: ' + e.message);
   }
 });
 
 ipcMain.on('test-printer', (event) => {
-  let device;
   try {
-    const escposUSB = require('escpos-usb');
-    device = new escposUSB();
-    const printer = new escpos.Printer(device);
-    device.open((err) => {
-      if (err) {
-        event.reply('print-receipt-error', 'Impressora não encontrada.');
-        return;
-      }
-      printer.font('a').align('ct').style('b').size(1,1).text('HORTIFRUTI JH').text('TESTE DE IMPRESSAO OK').feed(3).cut();
-      setTimeout(() => {
-        device.close();
-        event.reply('print-receipt-success');
-      }, 100);
-    });
+    const html = gerarHTMLTeste();
+    imprimirHTML(html, event, 'print-receipt-success');
   } catch (e) {
-    event.reply('print-receipt-error', 'Erro no Driver USB: ' + e.message);
-    if (device) try { device.close(); } catch(err) {}
+    logError('Erro no teste de impressão: ' + e.message);
+    event.reply('print-receipt-error', 'Erro no teste: ' + e.message);
   }
 });

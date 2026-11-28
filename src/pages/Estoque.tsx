@@ -19,6 +19,8 @@ export default function Estoque() {
   const [formData, setFormData] = useState<Partial<Produto>>({});
   const [msgErro, setMsgErro] = useState('');
   const [produtoExcluir, setProdutoExcluir] = useState<Produto | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
 
   const inputBuscaRef = useRef<HTMLInputElement>(null);
 
@@ -50,13 +52,27 @@ export default function Estoque() {
 
   const handleSalvar = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingRef.current) return;
+
     const isEdit = !!formData.id;
     const url = isEdit ? `http://localhost:3001/api/produtos/${formData.id}` : 'http://localhost:3001/api/produtos';
     const method = isEdit ? 'PUT' : 'POST';
 
-    const tratarNumero = (val: string | number | undefined) => Number(String(val || '0').replace(',', '.'));
-    const nomeMaiusculo = (formData.nome || '').toUpperCase();
-    const codigo = formData.codigo || '';
+    const tratarNumero = (val: string | number | undefined) => Number(String(val ?? '').trim().replace(',', '.'));
+    const nomeMaiusculo = (formData.nome || '').toUpperCase().trim();
+    const codigo = (formData.codigo || '').trim();
+
+    if (!codigo || !nomeMaiusculo) {
+      setMsgErro('Preencha o código e o nome do produto.');
+      return;
+    }
+
+    const precoCusto = tratarNumero(formData.preco_custo);
+    const precoVenda = tratarNumero(formData.preco_venda);
+    if (isNaN(precoCusto) || precoCusto < 0 || isNaN(precoVenda) || precoVenda <= 0) {
+      setMsgErro('Informe valores numéricos válidos (custo >= 0 e preço de venda > 0).');
+      return;
+    }
     
     const codigoDuplicado = produtos.some(p => p.codigo === codigo && p.id !== formData.id);
     if (codigoDuplicado) {
@@ -66,11 +82,14 @@ export default function Estoque() {
 
     const formatData = {
       ...formData,
+      codigo,
       nome: nomeMaiusculo,
-      preco_custo: tratarNumero(formData.preco_custo),
-      preco_venda: tratarNumero(formData.preco_venda)
+      preco_custo: precoCusto,
+      preco_venda: precoVenda
     };
 
+    isSavingRef.current = true;
+    setIsSaving(true);
     try {
       const res = await (method === 'POST' ? axios.post(url, formatData) : axios.put(url, formatData));
       if (res.status === 200) {
@@ -83,6 +102,9 @@ export default function Estoque() {
        console.error(err);
        const errMsg = err.response?.data?.error || 'Falha de conexão com o banco de dados.';
        setMsgErro(errMsg);
+    } finally {
+       isSavingRef.current = false;
+       setIsSaving(false);
     }
   };
 
@@ -91,7 +113,9 @@ export default function Estoque() {
   };
 
   async function confirmarExclusao() {
-    if (!produtoExcluir) return;
+    if (!produtoExcluir || isSavingRef.current) return;
+    isSavingRef.current = true;
+    setIsSaving(true);
     try {
       await axios.delete(`http://localhost:3001/api/produtos/${produtoExcluir.id}`);
       setProdutoExcluir(null);
@@ -105,6 +129,9 @@ export default function Estoque() {
       } else {
         setMsgErro('Erro ao excluir: ' + (json.error || 'Erro desconhecido'));
       }
+    } finally {
+      isSavingRef.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -268,8 +295,8 @@ export default function Estoque() {
                  </div>
               </div>
 
-              <button id="btn-salvar-produto" type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 rounded-xl text-lg transition-colors shadow-md">
-                 (Enter) Salvar Produto
+              <button id="btn-salvar-produto" type="submit" disabled={isSaving} className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold py-4 rounded-xl text-lg transition-colors shadow-md">
+                 {isSaving ? 'Salvando...' : '(Enter) Salvar Produto'}
               </button>
            </form>
         </div>
@@ -298,8 +325,8 @@ export default function Estoque() {
                <button onClick={() => setProdutoExcluir(null)} className="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-3 px-4 rounded-xl transition-colors">
                  (Esc) CANCELAR
                </button>
-               <button onClick={confirmarExclusao} className="bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-md">
-                 (Enter) EXCLUIR
+               <button onClick={confirmarExclusao} disabled={isSaving} className="bg-red-500 hover:bg-red-600 disabled:bg-slate-300 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-md">
+                 {isSaving ? 'Excluindo...' : '(Enter) EXCLUIR'}
                </button>
              </div>
            </div>

@@ -200,14 +200,15 @@ app.get('/api/dashboard', async (req, res) => {
       const dados = mapaProdutos[id];
       return {
         nome: prod?.nome || 'Desconhecido',
-        quantidade: dados.quantidade,
-        subtotal: dados.faturamentoLiquido,
+        quantidade: Number(dados.quantidade.toFixed(3)),
+        subtotal: Number(dados.faturamentoLiquido.toFixed(2)),
         tipo_venda: prod?.tipo_venda
       };
-    }).sort((a, b) => b.quantidade - a.quantidade).slice(0, 10);
+    }).sort((a, b) => b.quantidade - a.quantidade);
 
     res.json({ faturamentoBruto, cuponsEmitidos, ticketMedio, lucroBruto, topMaisVendidos });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -217,6 +218,7 @@ app.get('/api/produtos', async (req, res) => {
     const produtos = await prisma.produto.findMany({ orderBy: { nome: 'asc' } });
     res.json(produtos);
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -279,6 +281,7 @@ app.get('/api/produtos/buscar', async (req, res) => {
     }
     res.json(produtos);
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -320,6 +323,7 @@ app.post('/api/vendas', async (req, res) => {
     
     res.json({ success: true, venda: novaVenda });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -343,6 +347,7 @@ app.get('/api/vendas', async (req, res) => {
     });
     res.json(vendas);
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -368,6 +373,7 @@ app.get('/api/fiados', async (req, res) => {
 
     res.json(fiadosComSaldo);
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -403,6 +409,7 @@ app.put('/api/vendas/:id/pagar', async (req, res) => {
     });
     res.json({ success: true });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -424,6 +431,9 @@ app.put('/api/vendas/:id', async (req, res) => {
       }
       
       const vendaOriginal = await tx.venda.findUnique({ where: { id } });
+      if (!vendaOriginal) {
+        throw new Error('Venda não encontrada');
+      }
       const desconto = parseFloat(vendaOriginal.desconto || 0);
 
       const novoSubtotal = itens.reduce((acc, it) => acc + parseFloat(it.subtotal), 0);
@@ -439,6 +449,7 @@ app.put('/api/vendas/:id', async (req, res) => {
     });
     res.json({ success: true });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -453,6 +464,7 @@ app.put('/api/vendas/:id/cliente', async (req, res) => {
     });
     res.json({ success: true });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -465,6 +477,7 @@ app.delete('/api/vendas/:id', async (req, res) => {
     });
     res.json({ success: true, message: "Venda estornada com sucesso" });
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -508,7 +521,8 @@ app.get('/api/fechamentos/automatico', async (req, res) => {
       }
 
       pagamentosFormatados.forEach(pag => {
-        const dia = pag.data_hora.toISOString().split('T')[0];
+        const d = new Date(pag.data_hora);
+        const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         if (!balancosPorDia[dia]) {
           balancosPorDia[dia] = { data: dia, vendas: 0, despesas: 0, saldo: 0 };
         }
@@ -529,10 +543,13 @@ app.get('/api/fechamentos/automatico', async (req, res) => {
     const resultado = Object.values(balancosPorDia).sort((a, b) => b.data.localeCompare(a.data));
     res.json(resultado);
   } catch (err) {
+    console.error('Erro na API:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
 
+
+app.inicializarBanco = inicializarBanco;
 
 if (require.main === module) {
   inicializarBanco().then(() => {

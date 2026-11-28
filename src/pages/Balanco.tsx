@@ -29,6 +29,9 @@ export default function Balanco() {
     carregarBalancos();
   }, []);
 
+  const agora = new Date();
+  const hojeStrLocal = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
+
   if (loading) return <div className="p-8 text-xl text-slate-500 font-bold animate-pulse">Gerando Relatório de Balanço...</div>;
 
   return (
@@ -66,7 +69,7 @@ export default function Balanco() {
                       <span className="font-black text-slate-700 text-lg">
                         {b.data?.split('-').reverse().join('/') || '---'}
                       </span>
-                      {b.data === new Date().toISOString().split('T')[0] && (
+                      {b.data === hojeStrLocal && (
                         <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 self-start px-2 py-0.5 rounded-full mt-1 uppercase">
                           Hoje (Em aberto)
                         </span>

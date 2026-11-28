@@ -42,4 +42,23 @@ describe('Relatorio Page', () => {
     const valores = await screen.findAllByText(/100.00/i);
     expect(valores.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('deve formatar quantidades de peso com 3 casas decimais sem ruído de ponto flutuante', async () => {
+    const mockData = {
+      faturamentoBruto: 63.04,
+      cuponsEmitidos: 1,
+      ticketMedio: 63.04,
+      lucroBruto: 20,
+      topMaisVendidos: [
+        { nome: 'BATATA KG', quantidade: 7.303999999999999, subtotal: 63.04, tipo_venda: 'PESO' }
+      ]
+    };
+
+    mockedAxios.get.mockResolvedValueOnce({ data: mockData });
+    mockedAxios.get.mockResolvedValueOnce({ data: [] });
+
+    render(<Relatorio />);
+
+    expect(await screen.findByText('7.304')).toBeInTheDocument();
+  });
 });

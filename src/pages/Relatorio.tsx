@@ -161,7 +161,12 @@ export default function Relatorio() {
               {produtosFiltrados.map((prod, idx) => (
                 <tr key={idx} className="hover:bg-slate-50 transition-colors">
                   <td className="py-2 text-sm font-semibold text-slate-700">{prod.nome}</td>
-                  <td className="py-2"><span className="text-base font-black text-indigo-600">{prod.quantidade}</span> <span className="text-[9px] font-bold text-slate-400 bg-slate-100 px-1 py-0.5 rounded">{prod.tipo_venda === 'PESO' ? 'KG' : 'UN'}</span></td>
+                  <td className="py-2">
+                    <span className="text-base font-black text-indigo-600">
+                      {prod.tipo_venda === 'PESO' ? Number(prod.quantidade).toFixed(3) : Number(Number(prod.quantidade).toFixed(3))}
+                    </span>{' '}
+                    <span className="text-[9px] font-bold text-slate-400 bg-slate-100 px-1 py-0.5 rounded">{prod.tipo_venda === 'PESO' ? 'KG' : 'UN'}</span>
+                  </td>
                   <td className="py-2 text-sm font-bold text-emerald-600">R$ {Number(prod.subtotal).toFixed(2)}</td>
                 </tr>
               ))}

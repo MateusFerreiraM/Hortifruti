@@ -94,4 +94,47 @@ describe('Historico Page', () => {
       expect(mockedAxios.delete).toHaveBeenCalledWith(expect.stringContaining('v123'));
     });
   });
+
+  it('não deve permitir estorno duplicado em cliques rápidos', async () => {
+    const user = userEvent.setup();
+    const mockVenda = [{ 
+      id: 'v999', total: '25', data_hora: new Date().toISOString(), 
+      status_pagamento: 'PAGO', pagamentos: [], itens: [] 
+    }];
+    mockedAxios.get.mockResolvedValue({ data: mockVenda });
+
+    let resolveDelete!: (val: any) => void;
+    mockedAxios.delete.mockImplementationOnce(() => new Promise(res => { resolveDelete = res; }));
+
+    render(<Historico />);
+    const btnTrash = await screen.findByTitle('Estornar', {}, { timeout: 5000 });
+    await user.click(btnTrash);
+
+    const btnConfirmar = screen.getByRole('button', { name: /Confirmar \(Enter\)/i });
+    await user.click(btnConfirmar);
+    await user.click(btnConfirmar);
+
+    expect(mockedAxios.delete).toHaveBeenCalledTimes(1);
+    resolveDelete({ data: { success: true } });
+    await waitFor(() => {
+      expect(screen.queryByText('Estornar Venda?')).not.toBeInTheDocument();
+    });
+  });
+
+  it('deve rejeitar despesa com valor zero ou negativo', async () => {
+    const user = userEvent.setup();
+    mockedAxios.get.mockResolvedValue({ data: [] });
+
+    render(<Historico />);
+    const btnDespesa = await screen.findByText(/\+ DESPESA/i, {}, { timeout: 5000 });
+    await user.click(btnDespesa);
+
+    await user.type(await screen.findByPlaceholderText(/DESCRIÇÃO/i), 'Teste');
+    await user.type(screen.getByPlaceholderText(/VALOR R\$ 0\.00/i), '0');
+
+    await user.click(screen.getByRole('button', { name: /SALVAR \(ENTER\)/i }));
+
+    expect(await screen.findByText(/informe um valor válido para a despesa/i)).toBeInTheDocument();
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+  });
 });

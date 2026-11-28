@@ -144,4 +144,81 @@ describe('Caixa Page', () => {
       expect(callArgs.status_pagamento).toBe('FIADO');
     });
   });
+
+  it('não deve adicionar item com quantidade zero ou menor', async () => {
+    const user = userEvent.setup();
+    const mockProd = [{ id: '1', nome: 'TOMATE', preco_venda: 6, tipo_venda: 'UNIDADE', codigo: '111' }];
+    mockedAxios.get.mockResolvedValueOnce({ data: mockProd });
+
+    render(<Caixa />);
+    const input = screen.getByPlaceholderText(/Digite o código/i);
+    await user.type(input, '111{Enter}');
+
+    expect(await screen.findByText(/Quantidade:/i)).toBeInTheDocument();
+    await user.keyboard('0{Enter}');
+
+    // Modal permanece aberto e carrinho continua vazio
+    expect(screen.getByText(/Quantidade:/i)).toBeInTheDocument();
+    expect(useCartStore.getState().itens).toHaveLength(0);
+  });
+
+  it('deve limitar desconto ao total da compra e exibir modal de erro se falhar venda', async () => {
+    const user = userEvent.setup();
+    const mockProd = [{ id: '1', nome: 'LIMAO', preco_venda: 10, tipo_venda: 'UNIDADE', codigo: '222' }];
+    mockedAxios.get.mockResolvedValueOnce({ data: mockProd });
+    mockedAxios.post.mockRejectedValueOnce(new Error('Erro de rede'));
+
+    render(<Caixa />);
+    const input = screen.getByPlaceholderText(/Digite o código/i);
+    await user.type(input, '222{Enter}');
+    await user.keyboard('1{Enter}');
+
+    // Aplica desconto maior que o total (R$ 50 em compra de R$ 10)
+    await user.click(screen.getByRole('button', { name: /\(D\) DESCONTO/i }));
+    const inputDesconto = await screen.findByPlaceholderText('0,00');
+    await user.type(inputDesconto, '50{Enter}');
+
+    // Desconto deve ser limitado a 10.00 e total da compra a 0.00
+    expect(await screen.findByText(/- R\$ 10\.00/i)).toBeInTheDocument();
+    expect(screen.getByText(/^R\$ 0\.00$/i)).toBeInTheDocument();
+
+    // Abre pagamento (com total 0, já pode concluir) e tenta finalizar com erro no servidor
+    await user.click(screen.getByRole('button', { name: /PAGAR/i }));
+    await user.click(await screen.findByText(/CONCLUIR VENDA/i));
+
+    expect(await screen.findByText(/Falha na comunicação com o servidor local/i)).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.queryByText(/Falha na comunicação com o servidor local/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('deve bloquear dupla submissão ao finalizar venda rapidamente', async () => {
+    const user = userEvent.setup();
+    const mockProd = [{ id: '1', nome: 'UVA', preco_venda: 10, tipo_venda: 'UNIDADE', codigo: '333' }];
+    mockedAxios.get.mockResolvedValueOnce({ data: mockProd });
+
+    let resolvePost!: (val: any) => void;
+    mockedAxios.post.mockImplementationOnce(() => new Promise(res => { resolvePost = res; }));
+
+    render(<Caixa />);
+    await user.type(screen.getByPlaceholderText(/Digite o código/i), '333{Enter}');
+    expect(await screen.findByText(/Quantidade:/i)).toBeInTheDocument();
+    await user.keyboard('1{Enter}');
+
+    await user.click(await screen.findByRole('button', { name: /PAGAR/i }));
+    expect(await screen.findByText(/CONCLUIR VENDA/i)).toBeInTheDocument();
+    await user.keyboard('1');
+    const inputValor = await screen.findByPlaceholderText(/0\.00/i);
+    await user.type(inputValor, '10{Enter}');
+
+    const btnConcluir = await screen.findByText(/CONCLUIR VENDA/i);
+    await waitFor(() => expect(btnConcluir).not.toBeDisabled());
+    await user.click(btnConcluir);
+    await user.click(btnConcluir);
+
+    expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    resolvePost({ data: { success: true, venda: { id: 'v3', total: 10, pagamentos: [], itens: [] } } });
+    expect(await screen.findByText(/VENDA FINALIZADA!/i)).toBeInTheDocument();
+  });
 });

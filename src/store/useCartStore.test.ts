@@ -28,4 +28,13 @@ describe('Global Store - useCartStore', () => {
     useCartStore.getState().removerItem(cartId);
     expect(useCartStore.getState().itens).toHaveLength(0);
   });
+
+  it('deve arredondar subtotal e total para 2 casas decimais em produtos por peso', () => {
+    const produto = { id: '3', nome: 'Uva', preco_venda: 9.99, preco_custo: 5, tipo_venda: 'PESO' as const };
+    useCartStore.getState().adicionarItem(produto, 0.335);
+
+    const itens = useCartStore.getState().itens;
+    expect(itens[0].subtotal).toBe(3.35);
+    expect(useCartStore.getState().totalDaCompra()).toBe(3.35);
+  });
 });

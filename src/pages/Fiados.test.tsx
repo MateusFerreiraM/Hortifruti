@@ -166,4 +166,51 @@ describe('Fiados Page', () => {
       );
     });
   });
+
+  it('não deve duplicar pagamento ao pressionar Enter duas vezes rápido no abater valor', async () => {
+    const user = userEvent.setup();
+    const mockVendas = [
+      { id: 'v1', cliente_nome: 'CARLOS', total: '40', divida_restante: 40, data_hora: '2024-01-01T10:00:00.000Z', itens: [], pagamentos: [] }
+    ];
+    mockedAxios.get.mockResolvedValue({ data: mockVendas });
+
+    let resolvePut!: (val: any) => void;
+    mockedAxios.put.mockImplementationOnce(() => new Promise(res => { resolvePut = res; }));
+
+    render(<Fiados />);
+    await user.click(await screen.findByText('CARLOS', {}, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole('button', { name: /Receber\/Abater Valor/i }));
+
+    const inputValor = await screen.findByDisplayValue('40.00');
+    await user.clear(inputValor);
+    await user.type(inputValor, '10{Enter}{Enter}');
+
+    expect(mockedAxios.put).toHaveBeenCalledTimes(1);
+    resolvePut({ data: { success: true } });
+    expect(await screen.findByText(/Pagamento registrado com sucesso!/i)).toBeInTheDocument();
+  });
+
+  it('deve bloquear edição de venda fiada com quantidade zero', async () => {
+    const user = userEvent.setup();
+    const mockVendas = [
+      { 
+        id: 'v1', cliente_nome: 'ANA', total: '10', divida_restante: 10, data_hora: '2024-01-01T10:00:00.000Z',
+        itens: [{ id: 'i1', quantidade: '2', preco_venda_unitario: '5', subtotal: '10', produto: { id: 'p1', nome: 'Pera' } }],
+        pagamentos: []
+      }
+    ];
+    mockedAxios.get.mockResolvedValue({ data: mockVendas });
+
+    render(<Fiados />);
+    await user.click(await screen.findByText('ANA', {}, { timeout: 5000 }));
+    await user.click(await screen.findByRole('button', { name: /^Editar$/i }));
+
+    const inputsNum = await screen.findAllByRole('spinbutton');
+    await user.clear(inputsNum[0]);
+    await user.type(inputsNum[0], '0');
+    await user.click(screen.getByRole('button', { name: /Salvar \(Enter\)/i }));
+
+    expect(await screen.findByText(/Quantidade deve ser maior que zero/i)).toBeInTheDocument();
+    expect(mockedAxios.put).not.toHaveBeenCalled();
+  });
 });

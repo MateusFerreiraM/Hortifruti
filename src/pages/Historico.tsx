@@ -247,7 +247,9 @@ export default function Historico() {
   };
 
   const confirmarEstorno = async () => {
-    if (!vendaParaEstornar) return;
+    if (!vendaParaEstornar || isProcessingRef.current) return;
+    isProcessingRef.current = true;
+    setIsProcessing(true);
     try {
       await axios.delete(`http://localhost:3001/api/vendas/${vendaParaEstornar}`);
       carregarVendas();
@@ -256,6 +258,9 @@ export default function Historico() {
     } catch (error) {
       console.error(error);
       setMsgAlerta('Erro ao estornar venda. Tente novamente.');
+    } finally {
+      isProcessingRef.current = false;
+      setIsProcessing(false);
     }
   };
 
@@ -382,7 +387,7 @@ export default function Historico() {
                           ) : (
                             venda.itens.map(item => (
                               <span key={item.id} className="text-slate-600 truncate">
-                                  {Number(item.quantidade)} {item.produto?.tipo_venda === 'PESO' ? 'KG' : 'UN'} {item.produto?.nome || 'Indisponível'}
+                                  {item.produto?.tipo_venda === 'PESO' ? Number(item.quantidade).toFixed(3) : Number(Number(item.quantidade).toFixed(3))} {item.produto?.tipo_venda === 'PESO' ? 'KG' : 'UN'} {item.produto?.nome || 'Indisponível'}
                               </span>
                             ))
                           )}
@@ -510,7 +515,7 @@ export default function Historico() {
             <p className="text-slate-500 mb-8 text-sm">Esta ação é irreversível e removerá os valores do financeiro.</p>
             <div className="flex gap-4">
               <button onClick={() => { setModalEstornoOpen(false); setVendaParaEstornar(null); }} className="flex-1 bg-slate-200 font-bold py-3 rounded-xl">Voltar (Esc)</button>
-              <button onClick={confirmarEstorno} className="flex-1 bg-red-500 text-white font-bold py-3 rounded-xl shadow-lg">Confirmar (Enter)</button>
+              <button onClick={confirmarEstorno} disabled={isProcessing} className="flex-1 bg-red-500 text-white font-bold py-3 rounded-xl shadow-lg disabled:opacity-50">Confirmar (Enter)</button>
             </div>
           </div>
         </div>

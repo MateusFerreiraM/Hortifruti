@@ -128,4 +128,69 @@ describe('Página de Estoque', () => {
       );
     }, { timeout: 5000 });
   });
+
+  it('deve rejeitar valores numéricos inválidos ou venda <= 0 ao salvar produto', async () => {
+    const user = userEvent.setup();
+    render(<Estoque />);
+    const btnNovo = await screen.findByText(/\+ Novo Produto/i, {}, { timeout: 5000 });
+    await user.click(btnNovo);
+
+    await user.type(screen.getByLabelText(/Código \/ Cód\. Barras/i), '888');
+    await user.type(screen.getByLabelText(/Nome do Produto/i), 'PERA');
+    await user.type(screen.getByLabelText(/Custo \(R\$\)/i), 'abc');
+    await user.type(screen.getByLabelText(/Venda \(R\$\)/i), '5');
+
+    await user.click(screen.getByRole('button', { name: /Salvar Produto/i }));
+
+    expect(await screen.findByText(/Informe valores numéricos válidos/i)).toBeInTheDocument();
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+  });
+
+  it('deve bloquear dupla submissão ao salvar produto rapidamente', async () => {
+    const user = userEvent.setup();
+    let resolvePost!: (val: any) => void;
+    mockedAxios.post.mockImplementationOnce(() => new Promise(res => { resolvePost = res; }));
+
+    render(<Estoque />);
+    const btnNovo = await screen.findByText(/\+ Novo Produto/i, {}, { timeout: 5000 });
+    await user.click(btnNovo);
+
+    await user.type(screen.getByLabelText(/Código \/ Cód\. Barras/i), '777');
+    await user.type(screen.getByLabelText(/Nome do Produto/i), 'MELAO');
+    await user.type(screen.getByLabelText(/Custo \(R\$\)/i), '2');
+    await user.type(screen.getByLabelText(/Venda \(R\$\)/i), '4');
+
+    const btnSalvar = screen.getByRole('button', { name: /Salvar Produto/i });
+    await user.click(btnSalvar);
+    await user.click(btnSalvar);
+
+    expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    resolvePost({ status: 200, data: { ...produtosMock[0], id: '777' } });
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: /Novo Produto/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it('deve bloquear dupla submissão ao confirmar exclusão de produto', async () => {
+    const user = userEvent.setup();
+    let resolveDelete!: (val: any) => void;
+    mockedAxios.delete.mockImplementationOnce(() => new Promise(res => { resolveDelete = res; }));
+
+    render(<Estoque />);
+    await screen.findByText(/BANANA/i, {}, { timeout: 5000 });
+
+    const botoesExcluir = screen.getAllByRole('button', { name: /^Excluir$/i });
+    await user.click(botoesExcluir[0]);
+    await screen.findByText(/Você tem certeza que deseja excluir/i);
+
+    const btnExcluirConfirm = screen.getByRole('button', { name: /^\(Enter\) EXCLUIR$/i });
+    await user.click(btnExcluirConfirm);
+    await user.click(btnExcluirConfirm);
+
+    expect(mockedAxios.delete).toHaveBeenCalledTimes(1);
+    resolveDelete({ status: 200, data: { success: true } });
+    await waitFor(() => {
+      expect(screen.queryByText(/Você tem certeza que deseja excluir/i)).not.toBeInTheDocument();
+    });
+  });
 });

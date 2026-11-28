@@ -180,7 +180,7 @@ export default function GerenciadorFiados() {
       } else {
         setClienteSelecionado({ 
           ...clienteSelecionado, 
-          total_devido: clienteSelecionado.total_devido - (vendaSelecionada.divida_restante || 0), 
+          total_devido: Math.max(0, clienteSelecionado.total_devido - (vendaSelecionada.divida_restante || 0)), 
           vendas: remainingSales 
         });
       }
@@ -313,7 +313,7 @@ export default function GerenciadorFiados() {
                        <div className="flex-1">
                           <span className="block text-xs uppercase font-bold text-slate-400 mb-1 tracking-widest">Itens:</span>
                           <ul className="text-sm list-disc ml-4 text-slate-600 font-medium">
-                            {venda.itens.map(item => (<li key={item.id}>{Number(item.quantidade)} de {item.produto.nome} (R$ {Number(item.subtotal).toFixed(2)})</li>))}
+                            {venda.itens.map(item => (<li key={item.id}>{item.produto.tipo_venda === 'PESO' ? Number(item.quantidade).toFixed(3) : Number(Number(item.quantidade).toFixed(3))} de {item.produto.nome} (R$ {Number(item.subtotal).toFixed(2)})</li>))}
                           </ul>
                        </div>
                        <div className="flex flex-col justify-end">
@@ -339,8 +339,8 @@ export default function GerenciadorFiados() {
                   {itensEditados.map((item, idx) => (
                     <tr key={item.id}>
                       <td className="pr-2 text-sm">{item.produto.nome}</td>
-                      <td><input type="number" step="any" className="w-20 p-1 border rounded text-center" value={item.quantidade} onChange={e => setItensEditados(prev => prev.map((it, i) => i === idx ? { ...it, quantidade: e.target.value, subtotal: (Number(e.target.value) * Number(it.preco_venda_unitario)).toFixed(2) } : it))} /></td>
-                      <td><input type="number" step="any" className="w-24 p-1 border rounded text-center" value={item.preco_venda_unitario} onChange={e => setItensEditados(prev => prev.map((it, i) => i === idx ? { ...it, preco_venda_unitario: e.target.value, subtotal: (Number(e.target.value) * Number(it.quantidade)).toFixed(2) } : it))} /></td>
+                      <td><input type="number" min="0" step="any" className="w-20 p-1 border rounded text-center" value={item.quantidade} onChange={e => { const val = e.target.value; if (Number(val) < 0) return; setItensEditados(prev => prev.map((it, i) => i === idx ? { ...it, quantidade: val, subtotal: (Math.max(0, Number(val)) * Math.max(0, Number(it.preco_venda_unitario))).toFixed(2) } : it)); }} /></td>
+                      <td><input type="number" min="0" step="any" className="w-24 p-1 border rounded text-center" value={item.preco_venda_unitario} onChange={e => { const val = e.target.value; if (Number(val) < 0) return; setItensEditados(prev => prev.map((it, i) => i === idx ? { ...it, preco_venda_unitario: val, subtotal: (Math.max(0, Number(val)) * Math.max(0, Number(it.quantidade))).toFixed(2) } : it)); }} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -349,6 +349,11 @@ export default function GerenciadorFiados() {
             <div className="flex gap-4">
               <button onClick={() => setModalEditarOpen(false)} className="flex-1 bg-slate-300 py-3 rounded-xl">Cancelar</button>
               <button id="btn-salvar-edicao" onClick={async () => {
+                const invalido = itensEditados.some(it => isNaN(Number(it.quantidade)) || Number(it.quantidade) <= 0 || isNaN(Number(it.preco_venda_unitario)) || Number(it.preco_venda_unitario) < 0);
+                if (invalido) {
+                  setMsgAlerta('Quantidade deve ser maior que zero e preço não pode ser negativo.');
+                  return;
+                }
                 try {
                   await axios.put(`http://localhost:3001/api/vendas/${vendaParaEditar.id}`, { itens: itensEditados });
                   setMsgAlerta('Venda editada!'); setModalEditarOpen(false); carregarFiados();
@@ -414,7 +419,7 @@ export default function GerenciadorFiados() {
             </div>
             <div className="mb-6 text-left">
               <label className="block text-xs font-bold text-slate-400 uppercase mb-2">Valor Pago</label>
-              <input type="text" autoFocus className="w-full text-center text-4xl font-black p-4 border-2 border-emerald-500 rounded-xl" value={valorPagoInput} onChange={e => setValorPagoInput(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmarPagamentoCliente(); } }} />
+              <input type="text" autoFocus className="w-full text-center text-4xl font-black p-4 border-2 border-emerald-500 rounded-xl" value={valorPagoInput} onChange={e => setValorPagoInput(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); confirmarPagamentoCliente(); } }} />
             </div>
             <div className="mb-8 text-left">
               <select className="w-full p-4 font-bold border-2 rounded-xl" value={metodoPagamento} onChange={e => setMetodoPagamento(e.target.value)}>

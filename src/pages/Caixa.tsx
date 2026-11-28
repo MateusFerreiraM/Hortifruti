@@ -50,6 +50,7 @@ export default function Caixa() {
 
   const [msgErro, setMsgErro] = useState('');
   const [finalizandoVenda, setFinalizandoVenda] = useState(false);
+  const finalizandoVendaRef = useRef(false);
 
   // Desconto
   const [modalDescontoOpen, setModalDescontoOpen] = useState(false);
@@ -139,7 +140,7 @@ export default function Caixa() {
   const handleAplicarDesconto = () => {
     const val = parseFloat(inputDesconto.replace(',', '.'));
     if (!isNaN(val) && val > 0) {
-      setValorDesconto(prev => prev + val);
+      setValorDesconto(prev => Math.min(totalDaCompra(), Number((prev + val).toFixed(2))));
     }
     setModalDescontoOpen(false);
     setInputDesconto('');
@@ -217,7 +218,8 @@ export default function Caixa() {
   }, []);
 
   const handleFinalizarVenda = async () => {
-    if (!podeConcluir || finalizandoVenda) return;
+    if (!podeConcluir || finalizandoVendaRef.current) return;
+    finalizandoVendaRef.current = true;
     setFinalizandoVenda(true);
     const pagamentosReais = pagamentos.filter(p => p.metodo !== 'FIADO');
     const payload = {
@@ -240,12 +242,26 @@ export default function Caixa() {
         setModalSucessoOpen(true);
         setValorDesconto(0);
       } else setMsgErro('Erro ao finalizar venda: ' + data.error);
-    } catch(err) { setMsgErro('Falha na comunicação com o servidor local.'); }
-    setFinalizandoVenda(false);
+    } catch(err: any) {
+      const detalhe = err.response?.data?.error || err.message || 'Erro desconhecido';
+      setMsgErro(`Falha na comunicação com o servidor local (${detalhe}).`);
+    }
+    finally {
+      finalizandoVendaRef.current = false;
+      setFinalizandoVenda(false);
+    }
   };
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {      
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (msgErro) {
+        if (e.key === 'Escape' || e.key === 'Enter') {
+          e.preventDefault();
+          setMsgErro('');
+        }
+        return;
+      }
+
       if (modalSucessoOpen) {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -371,7 +387,7 @@ export default function Caixa() {
                 {itens.map((i) => (
                    <tr key={i.cartId} className="border-b border-slate-100 last:border-0 hover:bg-emerald-50 transition-colors">
                     <td className="p-5 font-bold text-slate-700 text-lg">{i.nome}</td>
-                    <td className="p-5 text-slate-600 font-medium">{i.quantidade} {i.tipo_venda === 'PESO' ? 'KG' : 'UN'}</td>
+                    <td className="p-5 text-slate-600 font-medium">{i.tipo_venda === 'PESO' ? Number(i.quantidade).toFixed(3) : Number(Number(i.quantidade).toFixed(3))} {i.tipo_venda === 'PESO' ? 'KG' : 'UN'}</td>
                     <td className="p-5 text-slate-600 font-medium">R$ {Number(i.preco_venda).toFixed(2)}</td>
                     <td className="p-5 font-black text-emerald-700 text-right text-xl">R$ {i.subtotal.toFixed(2)}</td>
                     <td className="p-5 text-center"><button onClick={() => removerItem(i.cartId)} className="text-red-400 hover:text-red-600 font-black p-2 rounded-full hover:bg-red-50 transition-colors" title="Remover Item">X</button></td>
@@ -390,7 +406,7 @@ export default function Caixa() {
               <span className="text-xs uppercase font-bold text-emerald-500 mb-2 tracking-widest">Último item lançado</span>
               <span className="text-4xl font-black text-emerald-700 mb-2">{ultimoItemCarrinho.nome}</span>
               <span className="text-xl font-bold text-slate-600 mb-1">
-                {ultimoItemCarrinho.quantidade} {ultimoItemCarrinho.tipo_venda === 'PESO' ? 'KG' : 'UN'} x R$ {Number(ultimoItemCarrinho.preco_venda).toFixed(2)}
+                {ultimoItemCarrinho.tipo_venda === 'PESO' ? Number(ultimoItemCarrinho.quantidade).toFixed(3) : Number(Number(ultimoItemCarrinho.quantidade).toFixed(3))} {ultimoItemCarrinho.tipo_venda === 'PESO' ? 'KG' : 'UN'} x R$ {Number(ultimoItemCarrinho.preco_venda).toFixed(2)}
               </span>
               <span className="text-3xl font-black text-emerald-600">
                 = R$ {ultimoItemCarrinho.subtotal.toFixed(2)}
@@ -623,6 +639,17 @@ export default function Caixa() {
                <button onClick={() => setModalCancelarItemOpen(false)} className="bg-slate-200 font-bold py-3 px-6 rounded-xl">Cancelar (Esc)</button>
                <button onClick={() => { const item = itens[itemCancelarIdx]; if (item) { removerItem(item.cartId); if (itens.length === 1) setModalCancelarItemOpen(false); } }} className="bg-orange-500 text-white font-bold py-3 px-6 rounded-xl shadow-md">Remover Item (Enter)</button>
              </div>
+          </div>
+        </div>
+      )}
+
+      {msgErro && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[110]">
+          <div className="bg-white p-10 rounded-3xl w-[450px] shadow-2xl text-center border-t-8 border-red-500">
+            <span className="text-6xl mb-4 block">⚠️</span>
+            <h2 className="text-2xl font-black mb-2 text-slate-800">Atenção</h2>
+            <p className="text-slate-600 mb-8 font-medium">{msgErro}</p>
+            <button onClick={() => setMsgErro('')} className="w-full bg-slate-800 text-white font-bold py-3 rounded-xl">OK (Enter / Esc)</button>
           </div>
         </div>
       )}

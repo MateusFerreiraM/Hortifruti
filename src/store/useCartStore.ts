@@ -31,11 +31,11 @@ export const useCartStore = create<CartState>((set, get) => ({
       nome: nomeMaiusculo,
       cartId: crypto.randomUUID(), 
       quantidade, 
-      subtotal: quantidade * produto.preco_venda 
+      subtotal: Number((quantidade * produto.preco_venda).toFixed(2))
     };
     return { itens: [novoItem, ...state.itens] };
   }),
   removerItem: (cartId) => set((state) => ({ itens: state.itens.filter(i => i.cartId !== cartId) })),
   limparCarrinho: () => set({ itens: [] }),
-  totalDaCompra: () => get().itens.reduce((acc, item) => acc + item.subtotal, 0),
+  totalDaCompra: () => Number(get().itens.reduce((acc, item) => acc + item.subtotal, 0).toFixed(2)),
 }));

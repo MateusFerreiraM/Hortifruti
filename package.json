@@ -26,8 +26,6 @@
     "@prisma/client": "5.22.0",
     "axios": "^1.15.0",
     "cors": "^2.8.6",
-    "escpos": "^3.0.0-alpha.6",
-    "escpos-usb": "^3.0.0-alpha.4",
     "express": "^5.2.1",
     "glob": "^13.0.6",
     "iconv-lite": "^0.7.2",
